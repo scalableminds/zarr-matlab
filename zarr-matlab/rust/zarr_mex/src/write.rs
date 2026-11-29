@@ -1,5 +1,3 @@
-use zarrs::array::ArrayBytes;
-
 use crate::ffi::*;
 use crate::util::*;
 
@@ -61,10 +59,7 @@ pub(crate) fn write(rhs: &[MxArray]) -> Result<()> {
             ));
         }
 
-        // write data straight from the MATLAB buffer: the array is opened in
-        // column-major element order, so zarrs gathers each chunk from it
-        // directly (wrap raw bytes so they are stored as-is, not reinterpreted
-        // as typed `u8` elements)
-        array.store_array_subset(&subset, ArrayBytes::new_flen(data_bytes))
+        // write data straight from the MATLAB buffer (column-major order)
+        array.store_array_subset(&subset, data_bytes, type_size)
     })
 }
