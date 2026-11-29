@@ -16,6 +16,7 @@ build = "build.rs"
 # is out.
 zarrs = { git = "https://github.com/zarrs/zarrs", rev = "97b04dcd522778a122602c45456930616ab57489", features = ["zlib", "bz2"] }
 libc = "0.2"
+rayon = "1"
 serde_json = "1.0"
 unsafe_cell_slice = "0.2.4"
 # `zarrs_http` 0.3 still implements the `zarrs_storage` 0.4 traits; `http.rs`
