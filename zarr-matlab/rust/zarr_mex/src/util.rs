@@ -13,12 +13,12 @@ use zarrs::array::data_type::{
     Int8DataType, UInt16DataType, UInt32DataType, UInt64DataType, UInt8DataType,
 };
 use zarrs::array::{
-    Array, ArrayBytes, ArrayBytesDecodeIntoTarget, ArrayMetadata, ArrayMetadataOptions, ArraySubset,
+    Array, ArrayBytes, ArrayBytesTarget, ArrayMetadata, ArrayMetadataOptions, ArraySubset,
     ChunkShapeTraits, DataType, ElementOrder, Resources,
 };
 use zarrs::storage::{
-    ReadableStorage, ReadableStorageTraits, ReadableWritableListableStorage,
-    ReadableWritableListableStorageTraits,
+    SyncReadableStorage, SyncReadableStorageTraits, SyncReadableWritableListableStorage,
+    SyncReadableWritableListableStorageTraits,
 };
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -298,8 +298,8 @@ pub fn is_http_url(path: &str) -> bool {
     path.starts_with("http://") || path.starts_with("https://")
 }
 
-pub fn create_readable_store(path: &str) -> Result<ReadableStorage> {
-    let store: ReadableStorage = if is_http_url(path) {
+pub fn create_readable_store(path: &str) -> Result<SyncReadableStorage> {
+    let store: SyncReadableStorage = if is_http_url(path) {
         let store = zarrs_result_to_str_error(
             zarrs_http::HTTPStore::new(path),
             &format!("Error while opening HTTP store at '{}'", path),
@@ -321,7 +321,7 @@ pub fn create_readable_store(path: &str) -> Result<ReadableStorage> {
     Ok(store)
 }
 
-pub fn create_writable_store(path: &str) -> Result<ReadableWritableListableStorage> {
+pub fn create_writable_store(path: &str) -> Result<SyncReadableWritableListableStorage> {
     if is_http_url(path) {
         return Err("HTTP URLs are not supported for write operations".to_string());
     }
@@ -350,8 +350,8 @@ pub fn create_writable_store(path: &str) -> Result<ReadableWritableListableStora
 // An opened array. Local paths open a writable array (usable for read + write);
 // HTTP opens a readable-only array.
 pub enum OpenedArray {
-    Writable(Array<dyn ReadableWritableListableStorageTraits>),
-    Readable(Array<dyn ReadableStorageTraits>),
+    Writable(Array<dyn SyncReadableWritableListableStorageTraits>),
+    Readable(Array<dyn SyncReadableStorageTraits>),
 }
 
 impl OpenedArray {
@@ -389,7 +389,7 @@ impl OpenedArray {
     pub fn retrieve_array_subset_into(
         &self,
         subset: &ArraySubset,
-        target: &mut ArrayBytesDecodeIntoTarget,
+        target: &mut ArrayBytesTarget,
     ) -> Result<()> {
         let resources = Resources::default();
         let r = match self {

@@ -1,5 +1,5 @@
 use unsafe_cell_slice::UnsafeCellSlice;
-use zarrs::array::{ArrayBytesDecodeIntoTarget, ArrayBytesFixedDisjointView};
+use zarrs::array::{ArrayBytesTarget, ArrayBytesFixedDisjointView};
 
 use crate::ffi::*;
 use crate::util::*;
@@ -56,7 +56,7 @@ pub(crate) fn read(rhs: &[MxArray]) -> Result<MxArrayMut> {
             )
         };
         let view = zarrs_result_to_str_error(view, "Error while creating output view")?;
-        array.retrieve_array_subset_into(&subset, &mut ArrayBytesDecodeIntoTarget::Fixed(view))?;
+        array.retrieve_array_subset_into(&subset, &mut ArrayBytesTarget::Fixed(view))?;
 
         Ok(mat_arr)
     })
