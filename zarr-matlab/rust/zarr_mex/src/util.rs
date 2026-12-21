@@ -1,7 +1,4 @@
 use ffi::*;
-use gather::gather_f_to_c;
-
-use rayon::prelude::*;
 
 use std;
 use std::collections::HashMap;
@@ -16,12 +13,12 @@ use zarrs::array::data_type::{
     Int8DataType, UInt16DataType, UInt32DataType, UInt64DataType, UInt8DataType,
 };
 use zarrs::array::{
-    Array, ArrayBytes, ArrayBytesDecodeIntoTarget, ArrayIndices, ArrayMetadata,
-    ArrayMetadataOptions, ArraySubset, ChunkShapeTraits, DataType, ElementOrder, Resources,
+    Array, ArrayBytes, ArrayBytesTarget, ArrayMetadata, ArrayMetadataOptions, ArraySubset,
+    ChunkShapeTraits, DataType, ElementOrder, Resources,
 };
 use zarrs::storage::{
-    ReadableStorage, ReadableStorageTraits, ReadableWritableListableStorage,
-    ReadableWritableListableStorageTraits,
+    SyncReadableStorage, SyncReadableStorageTraits, SyncReadableWritableListableStorage,
+    SyncReadableWritableListableStorageTraits,
 };
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -301,8 +298,8 @@ pub fn is_http_url(path: &str) -> bool {
     path.starts_with("http://") || path.starts_with("https://")
 }
 
-pub fn create_readable_store(path: &str) -> Result<ReadableStorage> {
-    let store: ReadableStorage = if is_http_url(path) {
+pub fn create_readable_store(path: &str) -> Result<SyncReadableStorage> {
+    let store: SyncReadableStorage = if is_http_url(path) {
         let store = zarrs_result_to_str_error(
             zarrs_http::HTTPStore::new(path),
             &format!("Error while opening HTTP store at '{}'", path),
@@ -324,7 +321,7 @@ pub fn create_readable_store(path: &str) -> Result<ReadableStorage> {
     Ok(store)
 }
 
-pub fn create_writable_store(path: &str) -> Result<ReadableWritableListableStorage> {
+pub fn create_writable_store(path: &str) -> Result<SyncReadableWritableListableStorage> {
     if is_http_url(path) {
         return Err("HTTP URLs are not supported for write operations".to_string());
     }
@@ -353,8 +350,8 @@ pub fn create_writable_store(path: &str) -> Result<ReadableWritableListableStora
 // An opened array. Local paths open a writable array (usable for read + write);
 // HTTP opens a readable-only array.
 pub enum OpenedArray {
-    Writable(Array<dyn ReadableWritableListableStorageTraits>),
-    Readable(Array<dyn ReadableStorageTraits>),
+    Writable(Array<dyn SyncReadableWritableListableStorageTraits>),
+    Readable(Array<dyn SyncReadableStorageTraits>),
 }
 
 impl OpenedArray {
@@ -392,7 +389,7 @@ impl OpenedArray {
     pub fn retrieve_array_subset_into(
         &self,
         subset: &ArraySubset,
-        target: &mut ArrayBytesDecodeIntoTarget,
+        target: &mut ArrayBytesTarget,
     ) -> Result<()> {
         let resources = Resources::default();
         let r = match self {
@@ -402,39 +399,17 @@ impl OpenedArray {
         zarrs_result_to_str_error(r, "Error while reading data from array")
     }
 
-    // Store `data`, the elements of `subset` in column-major (MATLAB) order,
-    // each `elem_size` bytes long.
-    //
-    // Each chunk (or shard) intersecting `subset` is gathered into a C-order
-    // buffer here and stored through a C-order view of the array, in parallel
-    // across chunks. Letting zarrs gather from the F-order buffer itself is
-    // correct but copies one element at a time, which dominated shard-aligned
-    // slab writes (see `gather.rs`).
-    pub fn store_array_subset(&self, subset: &ArraySubset, data: &[u8], elem_size: usize) -> Result<()> {
-        let OpenedArray::Writable(array) = self else {
-            return Err("HTTP URLs are not supported for write operations".to_string());
-        };
-        fn error(err: impl std::fmt::Display) -> String {
-            format!("Error while writing data: {}", err)
+    // Store `bytes`, given in column-major (MATLAB) order, to `subset`.
+    pub fn store_array_subset(&self, subset: &ArraySubset, bytes: ArrayBytes) -> Result<()> {
+        match self {
+            OpenedArray::Writable(a) => zarrs_result_to_str_error(
+                a.store_array_subset(subset, bytes, &Resources::default()),
+                "Error while writing data",
+            ),
+            OpenedArray::Readable(_) => {
+                Err("HTTP URLs are not supported for write operations".to_string())
+            }
         }
-
-        let chunks = array
-            .chunks_in_array_subset(subset)
-            .map_err(error)?
-            .ok_or_else(|| "Error while writing data: subset is incompatible with the chunk grid".to_string())?;
-        let mut c_array = array.clone();
-        c_array.set_element_order(ElementOrder::C);
-
-        let chunk_indices: Vec<ArrayIndices> = chunks.indices().into_iter().collect();
-        chunk_indices.par_iter().try_for_each(|chunk_indices| {
-            let chunk_subset = array.chunk_subset(chunk_indices).map_err(error)?;
-            let overlap = subset.overlap(&chunk_subset).map_err(error)?;
-            let in_data = overlap.relative_to(subset.start()).map_err(error)?;
-            let bytes = gather_f_to_c(data, subset.shape(), in_data.start(), in_data.shape(), elem_size);
-            c_array
-                .store_array_subset(&overlap, ArrayBytes::new_flen(bytes), &Resources::default())
-                .map_err(error)
-        })
     }
 
     pub fn resize_and_store(&mut self, new_shape: Vec<u64>) -> Result<()> {
